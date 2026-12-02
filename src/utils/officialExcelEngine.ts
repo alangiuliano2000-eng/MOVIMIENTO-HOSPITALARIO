@@ -445,7 +445,7 @@ export function buildOfficialStateFromMatrixWorkbook(
   workbook: ParsedWorkbook,
   baseState: OfficialReportState
 ): OfficialReportState {
-  const next: OfficialReportState = structuredClone(baseState);
+  const next: OfficialReportState = JSON.parse(JSON.stringify(baseState)) as OfficialReportState;
 
   const readDaysFromRow = (row: Record<string, string>, headers: string[]): DayArray => {
     const arr = emptyDays(0);

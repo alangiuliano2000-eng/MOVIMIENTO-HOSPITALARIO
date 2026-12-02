@@ -44,19 +44,97 @@ type OfficialSheetTab =
 const STORAGE_KEY = 'movhosp_mspybs_v1';
 const THEME_KEY = 'movhosp_theme';
 
+function ensureDayArray(arr: unknown, length = 31): number[] {
+  const base = Array.from({ length }, () => 0);
+  if (!Array.isArray(arr)) return base;
+  for (let i = 0; i < length; i++) {
+    base[i] = Number(arr[i]) || 0;
+  }
+  return base;
+}
+
+function hydrateService(
+  saved: Partial<ServiceCensusBlock> | undefined,
+  fallback: ServiceCensusBlock
+): ServiceCensusBlock {
+  if (!saved) return fallback;
+  const demographics: Record<string, number[]> = { ...fallback.demographics };
+  if (saved.demographics && typeof saved.demographics === 'object') {
+    for (const key of Object.keys(fallback.demographics)) {
+      demographics[key] = ensureDayArray(saved.demographics[key]);
+    }
+  }
+  return {
+    ...fallback,
+    camasDisponibles: ensureDayArray(saved.camasDisponibles),
+    delDiaAnteriorDay1: Number(saved.delDiaAnteriorDay1) || 0,
+    delDiaAnteriorOverrides: Array.isArray(saved.delDiaAnteriorOverrides)
+      ? saved.delDiaAnteriorOverrides.slice(0, 31)
+      : fallback.delDiaAnteriorOverrides,
+    trasladoDe: ensureDayArray(saved.trasladoDe),
+    ingresado: ensureDayArray(saved.ingresado),
+    egresados: ensureDayArray(saved.egresados),
+    trasladoA: ensureDayArray(saved.trasladoA),
+    ingYEgrDia: ensureDayArray(saved.ingYEgrDia),
+    diasInternacion: ensureDayArray(saved.diasInternacion),
+    fallecidosLt48: ensureDayArray(saved.fallecidosLt48),
+    fallecidosGe48: ensureDayArray(saved.fallecidosGe48),
+    demographics,
+    obstetrics: fallback.obstetrics
+      ? {
+          areaResp: ensureDayArray(saved.obstetrics?.areaResp),
+          fueraAreaResp: ensureDayArray(saved.obstetrics?.fueraAreaResp),
+          partoArMedPn: ensureDayArray(saved.obstetrics?.partoArMedPn),
+          partoArMedPc: ensureDayArray(saved.obstetrics?.partoArMedPc),
+          partoArEnfObst: ensureDayArray(saved.obstetrics?.partoArEnfObst),
+          partoBrMedPn: ensureDayArray(saved.obstetrics?.partoBrMedPn),
+          partoBrMedPc: ensureDayArray(saved.obstetrics?.partoBrMedPc),
+          partoBrEnfObst: ensureDayArray(saved.obstetrics?.partoBrEnfObst),
+          nacVivoLt2500: ensureDayArray(saved.obstetrics?.nacVivoLt2500),
+          nacVivoGe2500: ensureDayArray(saved.obstetrics?.nacVivoGe2500),
+          nacMuertoLt2500: ensureDayArray(saved.obstetrics?.nacMuertoLt2500),
+          nacMuertoGe2500: ensureDayArray(saved.obstetrics?.nacMuertoGe2500),
+          cesareas: ensureDayArray(saved.obstetrics?.cesareas),
+          abortos: ensureDayArray(saved.obstetrics?.abortos),
+          legrados: ensureDayArray(saved.obstetrics?.legrados),
+        }
+      : undefined,
+  };
+}
+
 function loadInitialState(): OfficialReportState {
+  const fallback = createInitialOfficialState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as OfficialReportState;
-      if (parsed && parsed.header && parsed.movimiento && parsed.services) {
-        return parsed;
-      }
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<OfficialReportState>;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+
+    const areaKeys = Object.keys(fallback.movimiento.area) as AgeGroupKey[];
+    const hydratedArea = { ...fallback.movimiento.area };
+    const hydratedFa = { ...fallback.movimiento.fueraArea };
+    for (const k of areaKeys) {
+      hydratedArea[k] = ensureDayArray(parsed.movimiento?.area?.[k]);
+      hydratedFa[k] = ensureDayArray(parsed.movimiento?.fueraArea?.[k]);
     }
+
+    return {
+      ...fallback,
+      header: { ...fallback.header, ...(parsed.header || {}) },
+      movimiento: { area: hydratedArea, fueraArea: hydratedFa },
+      services: {
+        maternidad: hydrateService(parsed.services?.maternidad, fallback.services.maternidad),
+        clinica: hydrateService(parsed.services?.clinica, fallback.services.clinica),
+        cirugia: hydrateService(parsed.services?.cirugia, fallback.services.cirugia),
+        pediatria: hydrateService(parsed.services?.pediatria, fallback.services.pediatria),
+      },
+      patients: Array.isArray(parsed.patients) ? parsed.patients : [],
+      observaciones: typeof parsed.observaciones === 'string' ? parsed.observaciones : '',
+      lastImport: parsed.lastImport,
+    };
   } catch {
-    // fallback
+    return fallback;
   }
-  return createInitialOfficialState();
 }
 
 export default function App() {
